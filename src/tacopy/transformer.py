@@ -479,6 +479,36 @@ class TailCallTransformer(ast.NodeTransformer):
 
         return node
 
+    def visit_Match(self, node: ast.Match) -> ast.Match:
+        """Visit match statements and transform the subject, guards and case bodies.
+
+        The subject and any guard read the function parameters, so their
+        references are redirected to the temporary variables, like the test of
+        an ``if`` statement. Each case body is transformed so that tail calls
+        inside it become assignments plus ``continue`` (or flag + ``break``).
+
+        Args:
+            node: The Match AST node to transform
+
+        Returns:
+            The transformed Match node
+        """
+        node.subject = self._replace_params_in_expr(node.subject)  # type: ignore[assignment]
+
+        for case in node.cases:
+            if case.guard is not None:
+                case.guard = self._replace_params_in_expr(case.guard)  # type: ignore[assignment]
+            new_body: list[ast.stmt] = []
+            for stmt in case.body:
+                result = self.visit(stmt)
+                if isinstance(result, list):
+                    new_body.extend(result)
+                else:
+                    new_body.append(result)
+            case.body = new_body
+
+        return node
+
     def visit_Expr(self, node: ast.Expr) -> ast.Expr:
         """Visit expression statements and replace parameter references.
 
